@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Makes the page fit nicely on phone screens -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>To-Do List</title>
+
+  <!-- ===================== CSS: how the page LOOKS ===================== -->
+  <style>
+    /* Count padding and borders as part of an element's width */
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 48px 16px;
+      /* Center the card left to right, but keep it at the top of the page
+         so it doesn't jump around as the list grows */
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      font-family: system-ui, sans-serif;
+      color: #1d2b2a;
+      background: #e3eeeb;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 460px;
+      padding: 28px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: 1.5rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    button {
+      padding: 10px 14px;
+      font: inherit; /* use the same font as the rest of the page */
+      color: inherit;
+      background: white;
+      border: 1px solid #7d908d;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #e3eeeb;
+    }
+
+    /* A clear outline for whatever the keyboard is currently on */
+    input:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #8cc9bd;
+      outline-offset: 1px;
+    }
+
+    /* Puts the text box and the Add button side by side */
+    .add-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    #task-input {
+      flex: 1;      /* take up all the space the button doesn't need */
+      min-width: 0; /* allow the box to shrink on small phones */
+      padding: 10px 12px;
+      font: inherit;
+      color: inherit;
+      border: 1px solid #7d908d;
+      border-radius: 8px;
+    }
+
+    /* The Add button and the chosen filter share the same dark green */
+    .add-row button,
+    .filters button.active {
+      color: white;
+      background: #14695a;
+      border-color: #14695a;
+    }
+
+    .add-row button:hover {
+      background: #0f5347;
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    #task-list {
+      margin: 0;
+      padding: 0;
+      list-style: none; /* no bullet points */
+    }
+
+    .task {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid #d5e0dd;
+    }
+
+    .task input {
+      flex: none; /* never squash the checkbox */
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      accent-color: #14695a;
+    }
+
+    /* The label covers the task text, so clicking the text ticks the box too */
+    .task label {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      font-weight: 400;
+      overflow-wrap: anywhere; /* lets very long words wrap */
+    }
+
+    /* JavaScript adds the "done" class to ticked tasks */
+    .task.done label {
+      color: #5f706d;
+      text-decoration: line-through;
+    }
+
+    .task button {
+      padding: 6px 10px;
+      font-size: 0.9rem;
+      color: #a3341f;
+      border-color: transparent;
+    }
+
+    .task button:hover {
+      background: #fbeae6;
+    }
+
+    .message {
+      margin: 16px 0 0;
+      font-size: 0.9rem;
+      text-align: center;
+      color: #5f706d;
+    }
+  </style>
+</head>
+
+<!-- ===================== HTML: what is ON the page ===================== -->
+<body>
+  <main class="card">
+    <h1>To-Do List</h1>
+
+    <!-- Using a <form> means the Enter key works as well as the Add button -->
+    <form id="task-form">
+      <label for="task-input">New task</label>
+      <div class="add-row">
+        <input id="task-input" type="text" autocomplete="off">
+        <button type="submit">Add</button>
+      </div>
+    </form>
+
+    <!-- JavaScript reads data-filter to know which button was clicked -->
+    <div class="filters" role="group" aria-label="Filter tasks">
+      <button type="button" data-filter="all">All</button>
+      <button type="button" data-filter="active">Active</button>
+      <button type="button" data-filter="done">Done</button>
+    </div>
+
+    <!-- Empty on purpose: JavaScript fills in the tasks -->
+    <ul id="task-list"></ul>
+
+    <!-- role="status" makes screen readers read out changes to this text -->
+    <p id="message" class="message" role="status"></p>
+  </main>
+
+  <!-- ===================== JavaScript: what the page DOES ===================== -->
+  <script>
+    // The main idea: the "tasks" list is the truth, and the page is just a
+    // drawing of it. Every action does the same three things:
+    //   1. change the list   2. save it   3. redraw the page
+
+
+    // ---------- STEP 1: The data ----------
+    // Each task is an object like this:
+    //   { id: "a1b2...", text: "Buy milk", done: false }
+    // We use "let" because these values get replaced as you use the app.
+    let tasks = [];
+    let currentFilter = "all"; // can be "all", "active" or "done"
+
+
+    // ---------- STEP 2: Find the elements on the page ----------
+    const taskForm = document.getElementById("task-form");
+    const taskInput = document.getElementById("task-input");
+    const taskList = document.getElementById("task-list");
+    const messageText = document.getElementById("message");
+    // querySelectorAll finds every element that matches, not just one
+    const filterButtons = document.querySelectorAll(".filters button");
+
+
+    // ---------- STEP 3: Save and load with localStorage ----------
+    // localStorage is like a small notebook the browser keeps for this page.
+    // It is still there after a refresh, but it can only hold text.
+    const STORAGE_KEY = "todo-list-tasks"; // the name of our notebook entry
+
+    function saveTasks() {
+      // JSON.stringify turns our list into text
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    }
+
+    function loadTasks() {
+      const savedText = localStorage.getItem(STORAGE_KEY);
+
+      // null means nothing has been saved yet, so start with an empty list
+      if (savedText === null) {
+        return [];
+      }
+
+      // JSON.parse turns the text back into a list. It causes an error if the
+      // text is damaged. "try/catch" lets us handle that error, so the app
+      // starts with an empty list instead of breaking.
+      try {
+        const savedTasks = JSON.parse(savedText);
+        return Array.isArray(savedTasks) ? savedTasks : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+
+    // ---------- STEP 4: Draw the page ----------
+    // .filter() makes a new list with only the items that pass a test.
+    // The original "tasks" list doesn't change. The "!" means "not".
+    function getVisibleTasks() {
+      if (currentFilter === "active") {
+        return tasks.filter((task) => !task.done);
+      }
+      if (currentFilter === "done") {
+        return tasks.filter((task) => task.done);
+      }
+      return tasks;
+    }
+
+    // Builds one row: a checkbox, the task text and a Delete button
+    function createTaskRow(task) {
+      const row = document.createElement("li");
+      row.className = task.done ? "task done" : "task";
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.id = task.id;
+      checkbox.checked = task.done;
+      checkbox.addEventListener("change", () => toggleTask(task.id));
+
+      const label = document.createElement("label");
+      label.htmlFor = task.id; // connects the text to its checkbox
+      // textContent shows exactly what was typed. innerHTML would treat
+      // something like <b> as real HTML, which isn't safe.
+      label.textContent = task.text;
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.textContent = "Delete";
+      // Tells screen readers which task this button deletes
+      deleteButton.setAttribute("aria-label", "Delete " + task.text);
+      deleteButton.addEventListener("click", () => deleteTask(task.id));
+
+      row.append(checkbox, label, deleteButton);
+      return row;
+    }
+
+    // The only function that draws the list. It starts from scratch each time.
+    function render() {
+      const visibleTasks = getVisibleTasks();
+
+      taskList.innerHTML = ""; // clear the old rows
+      for (const task of visibleTasks) {
+        taskList.append(createTaskRow(task));
+      }
+
+      // Highlight the chosen filter. toggle() adds the class when the second
+      // value is true and removes it when it's false.
+      for (const button of filterButtons) {
+        const isChosen = button.dataset.filter === currentFilter;
+        button.classList.toggle("active", isChosen);
+        button.setAttribute("aria-pressed", isChosen);
+      }
+
+      // Explain an empty list, so it doesn't look broken
+      if (tasks.length === 0) {
+        messageText.textContent = "No tasks yet. Add your first one above.";
+      } else if (visibleTasks.length === 0) {
+        messageText.textContent = "No " + currentFilter + " tasks.";
+      } else {
+        messageText.textContent = "";
+      }
+    }
+
+
+    // ---------- STEP 5: Change the tasks ----------
+    function addTask(text) {
+      tasks.push({
+        id: crypto.randomUUID(), // a random id that no other task will have
+        text: text,
+        done: false
+      });
+
+      // A new task isn't done, so the Done view would hide it. Switch to All
+      // so you can see what you just added.
+      if (currentFilter === "done") {
+        currentFilter = "all";
+      }
+
+      saveTasks();
+      render();
+    }
+
+    function toggleTask(id) {
+      // .find() gives us the first task that passes the test
+      const task = tasks.find((task) => task.id === id);
+      task.done = !task.done; // true becomes false, false becomes true
+      saveTasks();
+      render();
+
+      // Redrawing made a new checkbox, so put the keyboard back on it. It
+      // won't exist if the filter now hides this task, so we check first.
+      const checkbox = document.getElementById(id);
+      if (checkbox) {
+        checkbox.focus();
+      }
+    }
+
+    function deleteTask(id) {
+      // Keep every task except the one with this id ("!==" is "not equal")
+      tasks = tasks.filter((task) => task.id !== id);
+      saveTasks();
+      render();
+    }
+
+
+    // ---------- STEP 6: Listen for what the user does ----------
+    taskForm.addEventListener("submit", (event) => {
+      // Forms normally reload the page when submitted. This stops that.
+      event.preventDefault();
+
+      // .trim() removes spaces before and after, so "   " becomes ""
+      const text = taskInput.value.trim();
+      if (text !== "") {
+        addTask(text);
+      }
+
+      // Empty the box and stay in it, ready for the next task
+      taskInput.value = "";
+      taskInput.focus();
+    });
+
+    for (const button of filterButtons) {
+      button.addEventListener("click", () => {
+        currentFilter = button.dataset.filter;
+        render();
+      });
+    }
+
+
+    // ---------- STEP 7: Start the app ----------
+    // This runs every time the page opens or refreshes
+    tasks = loadTasks();
+    render();
+  </script>
+</body>
+</html>
